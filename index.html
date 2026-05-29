@@ -98,3 +98,496 @@
       grid-template-columns: repeat(3, minmax(72px, 1fr));
       gap: 8px;
       width: min(430px, 60vw);
+    }
+
+    .stat {
+      min-height: 58px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      border-radius: 8px;
+    }
+
+    .label {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .value {
+      margin-top: 2px;
+      font-size: 22px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .center {
+      position: relative;
+      z-index: 3;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+    }
+
+    .modal {
+      width: min(440px, calc(100vw - 36px));
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(10, 14, 22, 0.88);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(18px);
+      pointer-events: auto;
+    }
+
+    .modal h2 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      line-height: 1.05;
+    }
+
+    .modal p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      line-height: 1.55;
+      font-size: 14px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 8px;
+      min-height: 42px;
+      padding: 0 16px;
+      color: #07100c;
+      background: var(--green);
+      font-weight: 800;
+      font-size: 14px;
+      cursor: pointer;
+      box-shadow: 0 10px 26px rgba(94, 230, 168, 0.24);
+    }
+
+    button.secondary {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.10);
+      box-shadow: none;
+      border: 1px solid var(--line);
+    }
+
+    .bottombar {
+      align-self: end;
+    }
+
+    .combo {
+      padding: 9px 12px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      border-radius: 8px;
+      font-weight: 800;
+      min-width: 120px;
+      text-align: center;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    @media (max-width: 720px) {
+      .shell {
+        padding: 12px;
+      }
+
+      .topbar {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      h1 {
+        font-size: 21px;
+      }
+
+      .stats {
+        width: 100%;
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .stat {
+        min-height: 52px;
+        padding: 8px 9px;
+      }
+
+      .value {
+        font-size: 18px;
+      }
+
+      .hint {
+        max-width: 190px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" aria-label="Bubble Drift game field"></canvas>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Bubble Drift</h1>
+        <span>光る泡を割って、赤い泡は避ける</span>
+      </div>
+      <section class="stats" aria-label="scoreboard">
+        <div class="stat">
+          <div class="label">Score</div>
+          <div class="value" id="score">0</div>
+        </div>
+        <div class="stat">
+          <div class="label">Time</div>
+          <div class="value" id="time">30.0</div>
+        </div>
+        <div class="stat">
+          <div class="label">Best</div>
+          <div class="value" id="best">0</div>
+        </div>
+      </section>
+    </header>
+
+    <section class="center">
+      <div class="modal" id="modal">
+        <h2 id="modalTitle">10秒だけ、泡割り。</h2>
+        <p id="modalText">緑と青は得点、金色はボーナス、赤はコンボが切れます。短い時間で連続ヒットを狙います。</p>
+        <div class="actions">
+          <button id="startButton" type="button">スタート</button>
+          <button class="secondary" id="calmButton" type="button">ゆっくりモード</button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="bottombar">
+      <div class="hint">クリック、タップ、またはスペースで開始</div>
+      <div class="combo" id="combo">Combo x1</div>
+    </footer>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const timeEl = document.getElementById("time");
+    const bestEl = document.getElementById("best");
+    const comboEl = document.getElementById("combo");
+    const modal = document.getElementById("modal");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalText = document.getElementById("modalText");
+    const startButton = document.getElementById("startButton");
+    const calmButton = document.getElementById("calmButton");
+
+    const colors = {
+      good: ["#5ee6a8", "#65d6ff", "#b8a3ff"],
+      bonus: "#f8d66d",
+      bad: "#ff7d7d"
+    };
+
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let bubbles = [];
+    let sparks = [];
+    let score = 0;
+    let combo = 1;
+    let best = Number(localStorage.getItem("bubbleDriftBest") || 0);
+    let timeLeft = 10;
+    let playing = false;
+    let calm = false;
+    let lastTime = performance.now();
+    let spawnTimer = 0;
+    let shake = 0;
+
+    bestEl.textContent = best;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function random(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function makeBubble(forcedType) {
+      const roll = Math.random();
+      const type = forcedType || (roll > 0.78 ? "bad" : roll > 0.64 ? "bonus" : "good");
+      const radius = type === "bonus" ? random(15, 24) : type === "bad" ? random(18, 30) : random(14, 32);
+      const speedBase = calm ? 0.82 : 1.35;
+      return {
+        x: random(radius + 8, width - radius - 8),
+        y: height + radius + random(0, 120),
+        r: radius,
+        vy: random(82, 168) * speedBase,
+        vx: random(-46, 46) * speedBase,
+        wobble: random(0, Math.PI * 2),
+        wobbleSpeed: random(1.4, 2.6),
+        type,
+        color: type === "bonus" ? colors.bonus : type === "bad" ? colors.bad : colors.good[Math.floor(random(0, colors.good.length))],
+        born: performance.now()
+      };
+    }
+
+    function addSparks(x, y, color, count) {
+      for (let i = 0; i < count; i += 1) {
+        const angle = random(0, Math.PI * 2);
+        const speed = random(70, 230);
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          life: random(0.32, 0.68),
+          maxLife: 0.68,
+          color,
+          size: random(2, 5)
+        });
+      }
+    }
+
+    function startGame(useCalm = calm) {
+      calm = useCalm;
+      bubbles = [];
+      sparks = [];
+      score = 0;
+      combo = 1;
+      timeLeft = 10;
+      playing = true;
+      spawnTimer = 0;
+      shake = 0;
+      modal.classList.add("hidden");
+      updateHud();
+      for (let i = 0; i < 10; i += 1) {
+        bubbles.push(makeBubble(i === 4 ? "bonus" : undefined));
+        bubbles[i].y = random(height * 0.25, height * 0.9);
+      }
+    }
+
+    function endGame() {
+      playing = false;
+      if (score > best) {
+        best = score;
+        localStorage.setItem("bubbleDriftBest", String(best));
+      }
+      bestEl.textContent = best;
+      modalTitle.textContent = `Score ${score}`;
+      modalText.textContent = score >= best
+        ? "ベスト更新。指がちゃんと起きています。"
+        : "もう一回やると、たぶん今の自分に勝てます。";
+      startButton.textContent = "もう一回";
+      calmButton.textContent = calm ? "通常モード" : "ゆっくりモード";
+      modal.classList.remove("hidden");
+    }
+
+    function updateHud() {
+      scoreEl.textContent = score;
+      timeEl.textContent = Math.max(0, timeLeft).toFixed(1);
+      bestEl.textContent = best;
+      comboEl.textContent = `Combo x${combo}`;
+      comboEl.style.color = combo >= 6 ? "var(--gold)" : combo >= 3 ? "var(--green)" : "var(--ink)";
+    }
+
+    function popBubble(bubble, index) {
+      if (bubble.type === "bad") {
+        combo = 1;
+        score = Math.max(0, score - 45);
+        shake = 10;
+        addSparks(bubble.x, bubble.y, bubble.color, 18);
+      } else {
+        const base = bubble.type === "bonus" ? 80 : Math.round(36 + (42 - bubble.r));
+        score += Math.max(10, base) * combo;
+        combo = Math.min(12, combo + (bubble.type === "bonus" ? 2 : 1));
+        addSparks(bubble.x, bubble.y, bubble.color, bubble.type === "bonus" ? 26 : 16);
+      }
+      bubbles.splice(index, 1);
+      bubbles.push(makeBubble());
+      updateHud();
+    }
+
+    function handlePointer(clientX, clientY) {
+      if (!playing) {
+        startGame(calm);
+        return;
+      }
+      for (let i = bubbles.length - 1; i >= 0; i -= 1) {
+        const bubble = bubbles[i];
+        const dx = clientX - bubble.x;
+        const dy = clientY - bubble.y;
+        if (Math.hypot(dx, dy) <= bubble.r + 8) {
+          popBubble(bubble, i);
+          return;
+        }
+      }
+      combo = 1;
+      shake = 3;
+      updateHud();
+    }
+
+    function drawBackground(t) {
+      ctx.fillStyle = "rgba(8, 12, 18, 0.56)";
+      ctx.fillRect(0, 0, width, height);
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      for (let i = 0; i < 36; i += 1) {
+        const x = (i * 149 + Math.sin(t * 0.0003 + i) * 30) % width;
+        const y = (i * 83 + t * 0.012) % height;
+        ctx.fillStyle = i % 3 === 0 ? "#65d6ff" : i % 3 === 1 ? "#5ee6a8" : "#f8d66d";
+        ctx.beginPath();
+        ctx.arc(x, y, i % 5 === 0 ? 2.2 : 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawBubble(bubble, t) {
+      const pulse = Math.sin(t * 0.006 + bubble.wobble) * 0.08 + 1;
+      const r = bubble.r * pulse;
+      const gradient = ctx.createRadialGradient(bubble.x - r * 0.32, bubble.y - r * 0.36, r * 0.08, bubble.x, bubble.y, r);
+      gradient.addColorStop(0, "rgba(255,255,255,0.92)");
+      gradient.addColorStop(0.22, bubble.color);
+      gradient.addColorStop(1, "rgba(255,255,255,0.04)");
+      ctx.save();
+      ctx.shadowColor = bubble.color;
+      ctx.shadowBlur = bubble.type === "bonus" ? 22 : 14;
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(bubble.x, bubble.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = bubble.type === "bad" ? 3 : 2;
+      ctx.strokeStyle = bubble.type === "bad" ? "rgba(255,255,255,0.68)" : "rgba(255,255,255,0.38)";
+      ctx.stroke();
+      if (bubble.type === "bad") {
+        ctx.strokeStyle = "rgba(8,12,18,0.82)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(bubble.x - r * 0.34, bubble.y - r * 0.34);
+        ctx.lineTo(bubble.x + r * 0.34, bubble.y + r * 0.34);
+        ctx.moveTo(bubble.x + r * 0.34, bubble.y - r * 0.34);
+        ctx.lineTo(bubble.x - r * 0.34, bubble.y + r * 0.34);
+        ctx.stroke();
+      }
+      if (bubble.type === "bonus") {
+        ctx.fillStyle = "rgba(8,12,18,0.72)";
+        ctx.font = `800 ${Math.max(14, r * 0.75)}px Segoe UI, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("+", bubble.x, bubble.y - 1);
+      }
+      ctx.restore();
+    }
+
+    function step(now) {
+      const dt = Math.min(0.033, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (playing) {
+        timeLeft -= dt;
+        spawnTimer -= dt;
+        if (spawnTimer <= 0 && bubbles.length < (calm ? 14 : 18)) {
+          bubbles.push(makeBubble());
+          spawnTimer = calm ? 0.36 : 0.20;
+        }
+        if (timeLeft <= 0) {
+          timeLeft = 0;
+          endGame();
+        }
+      }
+
+      bubbles.forEach((bubble) => {
+        bubble.wobble += bubble.wobbleSpeed * dt;
+        bubble.x += Math.sin(bubble.wobble) * bubble.vx * dt;
+        bubble.y -= bubble.vy * dt;
+      });
+
+      bubbles = bubbles.filter((bubble) => {
+        if (bubble.y + bubble.r < -20) {
+          if (playing && bubble.type !== "bad") {
+            combo = 1;
+            updateHud();
+          }
+          return false;
+        }
+        return true;
+      });
+
+      while (playing && bubbles.length < 10) {
+        bubbles.push(makeBubble());
+      }
+
+      sparks.forEach((spark) => {
+        spark.life -= dt;
+        spark.x += spark.vx * dt;
+        spark.y += spark.vy * dt;
+        spark.vy += 220 * dt;
+      });
+      sparks = sparks.filter((spark) => spark.life > 0);
+      shake *= 0.84;
+
+      ctx.save();
+      const offsetX = shake ? random(-shake, shake) : 0;
+      const offsetY = shake ? random(-shake, shake) : 0;
+      ctx.translate(offsetX, offsetY);
+      drawBackground(now);
+      bubbles.forEach((bubble) => drawBubble(bubble, now));
+      sparks.forEach((spark) => {
+        ctx.globalAlpha = Math.max(0, spark.life / spark.maxLife);
+        ctx.fillStyle = spark.color;
+        ctx.beginPath();
+        ctx.arc(spark.x, spark.y, spark.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+      ctx.restore();
+
+      updateHud();
+      requestAnimationFrame(step);
+    }
+
+    canvas.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      handlePointer(event.clientX, event.clientY);
+    });
+
+    window.addEventListener("keydown", (event) => {
+      if (event.code === "Space" || event.code === "Enter") {
+        event.preventDefault();
+        if (!playing) {
+          startGame(calm);
+        }
+      }
+    });
+
+    startButton.addEventListener("click", () => startGame(calm));
+    calmButton.addEventListener("click", () => {
+      calm = !calm;
+      calmButton.textContent = calm ? "通常モード" : "ゆっくりモード";
+      if (!playing) {
+        startGame(calm);
+      }
+    });
+
+    window.addEventListener("resize", resize);
+    resize();
+    requestAnimationFrame(step);
+  </script>
+</body>
+</html>
