@@ -1,143 +1,100 @@
-const x = (i * 149 + Math.sin(t * 0.0003 + i) * 30) % width;
-const y = (i * 83 + t * 0.012) % height;
-ctx.fillStyle = i % 3 === 0 ? "#65d6ff" : i % 3 === 1 ? "#5ee6a8" : "#f8d66d";
-ctx.beginPath();
-ctx.arc(x, y, i % 5 === 0 ? 2.2 : 1.2, 0, Math.PI * 2);
-ctx.fill();
-}
-ctx.restore();
-}
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bubble Drift</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f8fafc;
+      --muted: #a7b0bd;
+      --line: rgba(255, 255, 255, 0.16);
+      --panel: rgba(13, 18, 26, 0.78);
+      --green: #5ee6a8;
+      --gold: #f8d66d;
+      --coral: #ff7d7d;
+      --cyan: #65d6ff;
+      --violet: #b8a3ff;
+    }
 
-function drawBubble(bubble, t) {
-const pulse = Math.sin(t * 0.006 + bubble.wobble) * 0.08 + 1;
-const r = bubble.r * pulse;
-const gradient = ctx.createRadialGradient(bubble.x - r * 0.32, bubble.y - r * 0.36, r * 0.08, bubble.x, bubble.y, r);
-gradient.addColorStop(0, "rgba(255,255,255,0.92)");
-gradient.addColorStop(0.22, bubble.color);
-gradient.addColorStop(1, "rgba(255,255,255,0.04)");
-ctx.save();
-ctx.shadowColor = bubble.color;
-ctx.shadowBlur = bubble.type === "bonus" ? 22 : 14;
-ctx.fillStyle = gradient;
-ctx.beginPath();
-ctx.arc(bubble.x, bubble.y, r, 0, Math.PI * 2);
-ctx.fill();
-ctx.lineWidth = bubble.type === "bad" ? 3 : 2;
-ctx.strokeStyle = bubble.type === "bad" ? "rgba(255,255,255,0.68)" : "rgba(255,255,255,0.38)";
-ctx.stroke();
-if (bubble.type === "bad") {
-ctx.strokeStyle = "rgba(8,12,18,0.82)";
-ctx.lineWidth = 4;
-ctx.beginPath();
-ctx.moveTo(bubble.x - r * 0.34, bubble.y - r * 0.34);
-ctx.lineTo(bubble.x + r * 0.34, bubble.y + r * 0.34);
-ctx.moveTo(bubble.x + r * 0.34, bubble.y - r * 0.34);
-ctx.lineTo(bubble.x - r * 0.34, bubble.y + r * 0.34);
-ctx.stroke();
-}
-if (bubble.type === "bonus") {
-ctx.fillStyle = "rgba(8,12,18,0.72)";
-ctx.font = `800 ${Math.max(14, r * 0.75)}px Segoe UI, sans-serif`;
-ctx.textAlign = "center";
-ctx.textBaseline = "middle";
-ctx.fillText("+", bubble.x, bubble.y - 1);
-}
-ctx.restore();
-}
+    * {
+      box-sizing: border-box;
+    }
 
-function step(now) {
-const dt = Math.min(0.033, (now - lastTime) / 1000);
-lastTime = now;
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #090d13;
+      color: var(--ink);
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: 0;
+      user-select: none;
+    }
 
-if (playing) {
-timeLeft -= dt;
-spawnTimer -= dt;
-if (spawnTimer <= 0 && bubbles.length < (calm ? 14 : 18)) {
-  bubbles.push(makeBubble());
-  spawnTimer = calm ? 0.36 : 0.20;
-}
-if (timeLeft <= 0) {
-  timeLeft = 0;
-  endGame();
-}
-}
+    body {
+      min-width: 320px;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(101, 214, 255, 0.20), transparent 30%),
+        radial-gradient(circle at 80% 18%, rgba(94, 230, 168, 0.16), transparent 28%),
+        linear-gradient(145deg, #0c1119 0%, #131722 48%, #081018 100%);
+    }
 
-bubbles.forEach((bubble) => {
-bubble.wobble += bubble.wobbleSpeed * dt;
-bubble.x += Math.sin(bubble.wobble) * bubble.vx * dt;
-bubble.y -= bubble.vy * dt;
-});
+    .shell {
+      position: relative;
+      height: 100%;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      padding: 18px;
+      gap: 12px;
+      pointer-events: none;
+    }
 
-bubbles = bubbles.filter((bubble) => {
-if (bubble.y + bubble.r < -20) {
-  if (playing && bubble.type !== "bad") {
-    combo = 1;
-    updateHud();
-  }
-  return false;
-}
-return true;
-});
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+      touch-action: none;
+    }
 
-while (playing && bubbles.length < 10) {
-bubbles.push(makeBubble());
-}
+    .topbar,
+    .bottombar {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+    }
 
-sparks.forEach((spark) => {
-spark.life -= dt;
-spark.x += spark.vx * dt;
-spark.y += spark.vy * dt;
-spark.vy += 220 * dt;
-});
-sparks = sparks.filter((spark) => spark.life > 0);
-shake *= 0.84;
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
 
-ctx.save();
-const offsetX = shake ? random(-shake, shake) : 0;
-const offsetY = shake ? random(-shake, shake) : 0;
-ctx.translate(offsetX, offsetY);
-drawBackground(now);
-bubbles.forEach((bubble) => drawBubble(bubble, now));
-sparks.forEach((spark) => {
-ctx.globalAlpha = Math.max(0, spark.life / spark.maxLife);
-ctx.fillStyle = spark.color;
-ctx.beginPath();
-ctx.arc(spark.x, spark.y, spark.size, 0, Math.PI * 2);
-ctx.fill();
-});
-ctx.globalAlpha = 1;
-ctx.restore();
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1;
+      font-weight: 800;
+    }
 
-updateHud();
-requestAnimationFrame(step);
-}
+    .brand span,
+    .hint,
+    .small {
+      color: var(--muted);
+      font-size: 13px;
+    }
 
-canvas.addEventListener("pointerdown", (event) => {
-event.preventDefault();
-handlePointer(event.clientX, event.clientY);
-});
-
-window.addEventListener("keydown", (event) => {
-if (event.code === "Space" || event.code === "Enter") {
-event.preventDefault();
-if (!playing) {
-  startGame(calm);
-}
-}
-});
-
-startButton.addEventListener("click", () => startGame(calm));
-calmButton.addEventListener("click", () => {
-calm = !calm;
-calmButton.textContent = calm ? "通常モード" : "ゆっくりモード";
-if (!playing) {
-startGame(calm);
-}
-});
-
-window.addEventListener("resize", resize);
-resize();
-requestAnimationFrame(step);
-</script>
-</body>
-</html>
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(72px, 1fr));
+      gap: 8px;
+      width: min(430px, 60vw);
